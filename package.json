@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "奶泡芙芙 · 本地 B 站收藏夹归档播放器",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "main": "./out/main/index.cjs",
   "scripts": {
