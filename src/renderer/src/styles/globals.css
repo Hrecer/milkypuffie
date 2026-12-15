@@ -1,0 +1,247 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/*
+ * milkypuffie 色板。数值在本项目内固定。
+ */
+@theme {
+  /* ---- 底色（瓷白）/ 纸面 / 描边 ---- */
+  --color-bg: #e7e8e5;
+  --color-paper: #f5f6f2;
+  --color-paper-raised: #f5f6f2;
+  --color-paper-sunk: #dcddd8;
+  --color-line: #d9dbd5;
+  --color-line-strong: #c4c6bf;
+  --color-ink: #191a1c;
+  --color-ink-hover: #24262a;
+  --color-ink-soft: #4a4d52;
+  --color-ink-muted: #71747a;
+  --color-ink-inverse: #f4f5f1;
+
+  /* ---- 奶油金：墨黑底上的文字色 ---- */
+  --color-cream: #f0e6c9;
+  /* 同色相压深版：浅灰底上做文字色，对比度 4.5:1 */
+  --color-cream-deep: #82641c;
+  --color-cream-strong: #c9b384;
+  --color-cream-wash: #f0e9d8;
+
+  /* ---- 强调 ---- */
+  --color-accent: #90142b;
+  --color-accent-wash: #f5e7e7;
+
+  /* ---- 状态 ---- */
+  --color-ok: #1f7a4d;
+  --color-warn: #9a6410;
+  --color-warn-wash: #f3ecd9;
+  --color-error: #a32533;
+
+  /* ---- 状态签五色（霓虹级高饱和实底 + 墨色字，对比度均 ≥4.5:1） ---- */
+  --color-status-green: #00ff66;
+  --color-status-red: #ff2d2d;
+  --color-status-violet: #f500ff;
+  --color-status-orange: #ffa000;
+  --color-status-yellow: #f7ff00;
+
+  /* ---- 字体 ---- */
+  --font-sans:
+    'Inter Tight', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
+
+  /* ---- 圆角 ---- */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* ---- 浮层阴影 ---- */
+  --shadow-float: 0 8px 28px -12px rgb(25 26 28 / 0.18);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.6;
+    overflow: hidden;
+  }
+
+  /* 焦点环：中性墨色 */
+  :focus-visible {
+    outline: 2px solid rgb(25 26 28 / 0.4);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  ::selection {
+    background: var(--color-cream);
+    color: var(--color-ink);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border-radius: var(--radius-pill);
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  .nums {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  .micro {
+    font-size: 11px;
+    line-height: 1.3;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+  }
+
+  .clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .clamp-1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+  }
+
+  /* 纸面质感：白线内高光，不投外阴影 */
+  .paper-card {
+    background: var(--color-paper);
+    border: 1px solid var(--color-line);
+    box-shadow: inset 0 1px 0 #fff;
+  }
+}
+
+@layer components {
+  @keyframes card-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .card-enter {
+    animation: card-enter 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- ArtPlayer 设置面板：原生 checkbox / range 高亮统一奶金色 ---- */
+.art-video-player {
+  accent-color: var(--color-cream-strong);
+}
+.art-video-player input[type='checkbox'],
+.art-video-player input[type='range'],
+.art-video-player .art-setting-range {
+  accent-color: var(--color-cream-strong);
+}
+
+
+/* ---- 本地归档无缓冲问题：隐藏 Artplayer 载入转圈，避免打开时闪一下 ---- */
+.art-video-player.art-loading-show .art-loading {
+  display: none !important;
+}
+
+/* ---- 飞行弹幕可点击复制 ---- */
+.art-video-player .art-danmuku.danmaku-clickable > div {
+  pointer-events: auto !important;
+  cursor: pointer;
+}
+
+/* ---- 弹幕列表行悬停：极轻的墨雾 + 文字加深 ---- */
+.dm-row {
+  transition: background-color 0.15s ease-out, color 0.15s ease-out;
+}
+.dm-row:hover {
+  background-color: rgb(25 26 28 / 0.08);
+  color: var(--color-ink);
+}
+.dm-row.is-active,
+.dm-row.is-active:hover {
+  background-color: transparent;
+  color: var(--color-ink-inverse);
+}
+
+/* ---- 飞行弹幕悬停：提亮 + 2px 粗横线（点击复制提示） ---- */
+.art-video-player .art-danmuku.danmaku-clickable > div:hover {
+  filter: brightness(1.3);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* ---- 当前弹幕行：文字反白（黑底由滑动高亮块承担） ---- */
+.dm-row.is-active,
+.dm-row.is-active:hover {
+  background-color: transparent;
+  color: var(--color-ink-inverse);
+}
+.dm-row.is-active .dm-time,
+.dm-row.is-active .dm-mode {
+  color: rgb(244 245 241 / 0.72);
+  background-color: rgb(244 245 241 / 0.14);
+}
+
+/* ---- 选集行：仅悬停反馈，不覆盖当前选中墨底 ---- */
+.ep-row {
+  transition: background-color 0.15s ease-out, color 0.15s ease-out;
+}
+.ep-row:hover {
+  background-color: rgb(25 26 28 / 0.05);
+  color: var(--color-ink-soft);
+}
+.ep-row.bg-ink:hover {
+  background-color: var(--color-ink);
+  color: var(--color-ink-inverse);
+}

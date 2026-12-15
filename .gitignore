@@ -1,0 +1,11 @@
+node_modules
+out
+dist
+*.log
+/auth/
+release
+/resources/ffmpeg/*
+!/resources/ffmpeg/.gitkeep
+/resources/milkydl/milkydl.exe
+/release-setup/
+/release-test/
