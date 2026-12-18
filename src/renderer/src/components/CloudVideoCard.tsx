@@ -37,6 +37,7 @@ export function CloudVideoCard({
   quality,
   qualityOverride,
   enterDelay = 0,
+  checking = false,
   onArchive,
   onPause,
   onCancel
@@ -47,6 +48,7 @@ export function CloudVideoCard({
   quality: DownloadQuality
   qualityOverride: DownloadQuality | null
   enterDelay?: number
+  checking?: boolean
   onArchive: () => void
   onPause: () => void
   onCancel: () => void
@@ -82,7 +84,10 @@ export function CloudVideoCard({
   /** 开始过下载（state.started）的暂停卡保留进度浮层；纯等待后暂停的不显示 */
   const showProgress = downloading || (paused && download?.started === true)
   const dataState = video.archived ? 'archived' : (download?.state ?? 'idle')
-  const qualityLabel = DOWNLOAD_QUALITY_LABELS[quality]
+  // 下载中/暂停沿用本次任务实际档位（视频只有 720P 时会与设置档位不同）
+  const displayQuality = download?.quality ?? quality
+  const downgraded = download?.quality !== undefined && download.quality !== quality
+  const qualityLabel = DOWNLOAD_QUALITY_LABELS[displayQuality]
   // 不带「画质 ·」前缀、默认档位不加「（默认）」：第三行只放档位本身，避免被截断
   const qualityText = damaged
     ? '本地副本损坏'
@@ -90,9 +95,11 @@ export function CloudVideoCard({
       ? video.quality || '已归档'
       : video.invalid
         ? '不可用'
-        : qualityOverride
-          ? `${qualityLabel}（单独）`
-          : qualityLabel
+        : downgraded
+          ? qualityLabel
+          : qualityOverride
+            ? `${qualityLabel}（单独）`
+            : qualityLabel
   const stageText =
     download?.stage === 'parsing' ? '解析中' : download?.stage === 'merging' ? '合并中' : '下载中'
   const percent =
@@ -180,7 +187,7 @@ export function CloudVideoCard({
               className="clamp-1 block text-[12px] leading-[1.35] text-ink-soft"
             />
             <BvLink bvid={video.bvid} className="mono clamp-1 block text-[11px] leading-[1.35] text-ink-muted" />
-            <span className="clamp-1 mt-0.5 block text-[11.5px] leading-[1.35] text-ink-muted" data-quality={quality}>
+            <span className="clamp-1 mt-0.5 block text-[11.5px] leading-[1.35] text-ink-muted" data-quality={displayQuality}>
               {qualityText}
             </span>
           </div>
@@ -202,6 +209,7 @@ export function CloudVideoCard({
                 <Button
                   variant="icon"
                   size="icon"
+                  disabled={checking}
                   onClick={onArchive}
                   aria-label={`继续归档 ${video.title}`}
                   title="继续（从断点续传）"
@@ -222,11 +230,12 @@ export function CloudVideoCard({
               ) : (
                 <Button
                   variant="ghost"
+                  disabled={checking}
                   onClick={onArchive}
                   aria-label={`归档 ${video.title}`}
                   className="shrink-0"
                 >
-                  归档
+                  {checking ? '检查中…' : '归档'}
                 </Button>
               )}
             </div>

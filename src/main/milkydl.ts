@@ -612,7 +612,8 @@ export async function downloadVideo(
   const qn = quality === 64 ? 64 : 80
   const dataRoot = requiredWriteTarget()
   const preexistingDirs = listVideoDirs(dataRoot, bvid)
-  const args = ['video', bvid, '--quality', String(qn), '--min-quality', String(qn)]
+  // 最低档放宽到 720P：视频源最高不足 1080P 时由 milkydl 选可得的最佳档位（界面归档前已确认）
+  const args = ['video', bvid, '--quality', String(qn), '--min-quality', '64']
   if (fav !== undefined) args.push('--fav', String(fav))
   // 修复/补归档不预删本地副本：milkydl 逐页核对账本，好页保留、坏页下到工作区后原子覆盖
   if (needsForceRepair(preexistingDirs)) args.push('--force')
@@ -725,6 +726,6 @@ export async function scanFavorites(): Promise<ScannedFavorite[]> {
 /** 按夹同步：增量下载该收藏夹缺失/不完整的视频 */
 export async function syncFavorite(fid: number, quality: DownloadQuality, onEvent: EventSink): Promise<void> {
   const qn = quality === 64 ? 64 : 80
-  const { argv, logged } = downloadArgs(['fav', String(fid), '--quality', String(qn), '--min-quality', String(qn)])
+  const { argv, logged } = downloadArgs(['fav', String(fid), '--quality', String(qn), '--min-quality', '64'])
   await spawnMilkydl(argv, logged, onEvent, { kind: 'bulk' })
 }

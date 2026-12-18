@@ -12,6 +12,7 @@ import { countOutcomes } from '@/hooks/useCloudFavorites'
 import type { useCloudFavorites } from '@/hooks/useCloudFavorites'
 import type { DownloadPreferences } from '@/hooks/useDownloadPreferences'
 import { useCloudProbe } from '@/hooks/useCloudProbe'
+import { useQualityPreflight } from '@/hooks/useQualityPreflight'
 import { cloudCardStatus, CLOUD_SORT_OPTIONS, sortCloudVideos, type CloudCardStatus, type CloudSortKey, type CloudVideo } from '@/lib/cloud'
 import { bridge } from '@/lib/env'
 import { fmtDateTimeShort } from '@/lib/format'
@@ -60,6 +61,14 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
   const toast = useToast()
   const [qualityTarget, setQualityTarget] = useState<{ video: CloudVideo; action: 'archive' } | null>(null)
   const probe = useCloudProbe()
+  const preflight = useQualityPreflight()
+  const [checkingBvid, setCheckingBvid] = useState<string | null>(null)
+  const checkBusyRef = useRef(false)
+  /** 归档前发现视频最高只有 720P：确认后执行 onConfirm，取消则整次归档不开始 */
+  const [pendingDowngrade, setPendingDowngrade] = useState<{
+    videos: Array<{ bvid: string; title: string; quality: DownloadQuality }>
+    onConfirm: () => Promise<void>
+  } | null>(null)
 
   const activeFid = favId ? Number(favId) : null
   const active = useMemo(
@@ -142,6 +151,7 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
     setView(cloudViewStateFor(activeFid))
     setRenderCount(120)
     setQualityTarget(null)
+    setPendingDowngrade(null)
   }
 
   useLayoutEffect(() => {
@@ -208,6 +218,15 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
     return () => window.removeEventListener('keydown', onKey)
   }, [qualityTarget])
 
+  useEffect(() => {
+    if (!pendingDowngrade) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPendingDowngrade(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pendingDowngrade])
+
   if (cloud.status === 'idle' || cloud.status === 'loading') return <CloudSkeleton />
   if (cloud.status === 'unavailable') {
     return (
@@ -273,12 +292,38 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
   /** 有任务在队列里/暂停中时，只显示批量控制；归档与损坏操作等空闲了再出现，保证动作组一行放得下 */
   const downloadsActive = cancelableCount > 0
   const busy = cloud.syncingFid !== null || downloadingAny || cloud.refreshing
+  const batchChecking = preflight.probing && checkingBvid === null
 
   const qualityFor = (bvid: string) => downloadPrefs.effectiveQuality(bvid)
 
-  const archiveFavorite = async () => {
+  /** 预检目标的可用画质；有视频只能按 720P 归档时先弹窗确认，取消则不归档任何视频 */
+  const runWithQualityPreflight = async (
+    targets: Array<{ bvid: string; title: string; quality: DownloadQuality }>,
+    proceed: (resolved: Map<string, DownloadQuality>) => Promise<void>
+  ) => {
+    if (checkBusyRef.current) return
+    checkBusyRef.current = true
+    let resolved: Map<string, DownloadQuality>
     try {
-      const result = await cloud.archiveFavorite(active.fid, qualityFor)
+      resolved = await preflight.check(targets.map(({ bvid, quality }) => ({ bvid, quality })))
+    } finally {
+      checkBusyRef.current = false
+    }
+    const actualOf = (target: (typeof targets)[number]) => resolved.get(target.bvid) ?? target.quality
+    const downgraded = targets.filter((target) => actualOf(target) !== target.quality)
+    if (downgraded.length > 0) {
+      setPendingDowngrade({
+        videos: downgraded.map((target) => ({ ...target, quality: actualOf(target) })),
+        onConfirm: () => proceed(resolved)
+      })
+      return
+    }
+    await proceed(resolved)
+  }
+
+  const runArchiveFavorite = async (qualityForRun: (bvid: string) => DownloadQuality) => {
+    try {
+      const result = await cloud.archiveFavorite(active.fid, qualityForRun)
       if (!result) return
       if (result.failures > 0) {
         toast(
@@ -294,6 +339,19 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error))
     }
+  }
+
+  const archiveFavorite = async () => {
+    if (preflight.probing) return
+    const targets = readyItems ? readyItems.filter((video) => !video.archived && !video.invalid) : []
+    if (targets.length === 0) {
+      await runArchiveFavorite(qualityFor)
+      return
+    }
+    await runWithQualityPreflight(
+      targets.map((video) => ({ bvid: video.bvid, title: video.title, quality: qualityFor(video.bvid) })),
+      (resolved) => runArchiveFavorite((bvid) => resolved.get(bvid) ?? qualityFor(bvid))
+    )
   }
 
   const archiveVideoDirect = async (video: CloudVideo, quality: DownloadQuality) => {
@@ -314,7 +372,35 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
       setQualityTarget({ video, action: 'archive' })
       return
     }
-    await archiveVideoDirect(video, downloadPrefs.effectiveQuality(video.bvid))
+    if (checkBusyRef.current || preflight.probing) return
+    const progress = cloud.downloads[video.bvid]
+    // 继续已暂停的任务沿用暂停时的实际档位，不重复降级确认
+    const requested =
+      progress?.state === 'paused' && progress.quality
+        ? progress.quality
+        : downloadPrefs.effectiveQuality(video.bvid)
+    if (requested === 64) {
+      await archiveVideoDirect(video, 64)
+      return
+    }
+    checkBusyRef.current = true
+    setCheckingBvid(video.bvid)
+    let resolved: Map<string, DownloadQuality>
+    try {
+      resolved = await preflight.check([{ bvid: video.bvid, quality: requested }])
+    } finally {
+      setCheckingBvid(null)
+      checkBusyRef.current = false
+    }
+    const actual = resolved.get(video.bvid) ?? requested
+    if (actual !== requested) {
+      setPendingDowngrade({
+        videos: [{ bvid: video.bvid, title: video.title, quality: actual }],
+        onConfirm: () => archiveVideoDirect(video, actual)
+      })
+      return
+    }
+    await archiveVideoDirect(video, actual)
   }
 
   /** 页头「取消下载」：取消全部等待中/下载中任务（杀进程并删除未完成文件） */
@@ -355,12 +441,10 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
 
   /** 页头「重新归档损坏」：损坏副本在原目录里就地修复（好页保留、坏页原子覆盖，绝不预删）。
    * toast 只报真正下完的条数——中途暂停/取消不能写成「已重新归档」。 */
-  const repairDamaged = async () => {
+  const runRepairDamaged = async (qualityForRun: (bvid: string) => DownloadQuality) => {
     if (damagedVideos.length === 0) return
     const results = await Promise.allSettled(
-      damagedVideos.map((video) =>
-        cloud.archiveVideo(active.fid, video.bvid, downloadPrefs.effectiveQuality(video.bvid))
-      )
+      damagedVideos.map((video) => cloud.archiveVideo(active.fid, video.bvid, qualityForRun(video.bvid)))
     )
     const counts = countOutcomes(results)
     if (counts.done > 0) {
@@ -374,6 +458,14 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
     }
     // 全部被暂停/取消：卡片已是「已暂停」，暂停与取消各自的 toast 会说明结果，这里不再补一条
     onLibraryChanged()
+  }
+
+  const repairDamaged = async () => {
+    if (preflight.probing || damagedVideos.length === 0) return
+    await runWithQualityPreflight(
+      damagedVideos.map((video) => ({ bvid: video.bvid, title: video.title, quality: qualityFor(video.bvid) })),
+      (resolved) => runRepairDamaged((bvid) => resolved.get(bvid) ?? qualityFor(bvid))
+    )
   }
 
   /** 页头「清除损坏」：按删除设置移走本地损坏副本（默认回收站），云端收藏不动，视频回到未归档 */
@@ -394,6 +486,13 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
     }
   }
 
+  const confirmDowngrade = async () => {
+    if (!pendingDowngrade) return
+    const prompt = pendingDowngrade
+    setPendingDowngrade(null)
+    await prompt.onConfirm()
+  }
+
   const selectQuality = async (quality: DownloadQuality | null) => {
     if (!qualityTarget) return
     const chosen = quality ?? downloadPrefs.defaultQuality
@@ -412,6 +511,7 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
 
   const renderedItems = filteredItems.slice(0, renderCount)
   const hasMore = renderCount < filteredItems.length
+  const singleDowngrade = pendingDowngrade?.videos.length === 1 ? pendingDowngrade.videos[0] : null
 
   return (
     <div data-cloud-state={cloud.status} data-cloud-scenario={cloud.scenario} className="flex h-full min-h-0 flex-col">
@@ -473,13 +573,21 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
           )}
           {/* 整夹归档进行中时不再留灰色占位按钮：既占宽把动作组挤到第二行，又容易被误读为卡死 */}
           {!fullyArchived && !syncing && !downloadsActive && (
-            <Button variant="solid" onClick={() => void archiveFavorite()} disabled={cloud.refreshing}>
-              {missing > 0 && archivedNow > 0 ? `补归档 ${missing} 个` : '归档此夹'}
+            <Button
+              variant="solid"
+              onClick={() => void archiveFavorite()}
+              disabled={cloud.refreshing || preflight.probing}
+            >
+              {batchChecking
+                ? `检查画质… ${preflight.progress?.done ?? 0}/${preflight.progress?.total ?? 0}`
+                : missing > 0 && archivedNow > 0
+                  ? `补归档 ${missing} 个`
+                  : '归档此夹'}
             </Button>
           )}
           {!downloadsActive && damagedVideos.length > 0 && (
             <>
-              <Button variant="ghost" onClick={() => void repairDamaged()}>
+              <Button variant="ghost" onClick={() => void repairDamaged()} disabled={preflight.probing}>
                 <RotateCcw className="size-3" aria-hidden />
                 重新归档损坏（{damagedVideos.length}）
               </Button>
@@ -594,6 +702,7 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
                     downloadPrefs.manualVideoQuality ? (downloadPrefs.overrides[video.bvid] ?? null) : null
                   }
                   enterDelay={Math.min(index, 12) * 40}
+                  checking={checkingBvid === video.bvid}
                   onArchive={() => void archiveVideo(video)}
                   onPause={() => void cloud.pauseDownload(video.bvid)}
                   onCancel={() => void cancelVideo(video.bvid)}
@@ -604,6 +713,61 @@ export function CloudPage({ cloud, downloadPrefs, onLibraryChanged }: CloudPageP
           {hasMore && <div ref={sentinelRef} aria-hidden className="h-px w-full" />}
         </div>
       </section>
+
+      {pendingDowngrade && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 p-6"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setPendingDowngrade(null)
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={pendingDowngrade.videos.length === 1 ? '确认按 720P 归档' : '确认按 720P 归档多个视频'}
+            className="w-full max-w-[520px] rounded-md border border-line bg-paper p-4"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            {singleDowngrade ? (
+              <>
+                <div className="text-[14px] font-medium leading-[1.45] text-ink">
+                  《{singleDowngrade.title}》只有 {DOWNLOAD_QUALITY_LABELS[singleDowngrade.quality]}
+                </div>
+                <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+                  该视频最高只有 {DOWNLOAD_QUALITY_LABELS[singleDowngrade.quality]}，继续归档将按{' '}
+                  {DOWNLOAD_QUALITY_LABELS[singleDowngrade.quality]} 保存。
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="text-[14px] font-medium leading-[1.45] text-ink">
+                  有 <span className="nums">{pendingDowngrade.videos.length}</span> 个视频只有 720P
+                </div>
+                <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+                  这些视频最高只有 720P，继续归档将按 720P 保存；其余视频不受影响。
+                </p>
+                <ul className="mt-2 max-h-[168px] overflow-y-auto rounded-sm border border-line px-3 py-1.5">
+                  {pendingDowngrade.videos.map((video) => (
+                    <li key={video.bvid} className="flex items-baseline justify-between gap-3 py-0.5">
+                      <span className="clamp-1 text-[12px] leading-5 text-ink">{video.title}</span>
+                      <span className="mono shrink-0 text-[11px] leading-5 text-ink-muted">{video.bvid}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <Button variant="ghost" onClick={() => setPendingDowngrade(null)}>
+                取消
+              </Button>
+              <Button variant="solid" onClick={() => void confirmDowngrade()}>
+                继续归档
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pendingDamagedClear && damagedVideos.length > 0 && (
         <div

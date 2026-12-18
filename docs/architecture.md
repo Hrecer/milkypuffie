@@ -101,7 +101,7 @@
   - 全量扫描（未指定 `fid`）后执行 `collectCloudCache(allowedFids)`：删除不在列表中的 `<fid>.json` 与 `covers/<fid>/`，清理过期版本封面孤儿与超过 24 小时的 `.tmp` 残留；封面队列活跃时跳过。
 - **视频状态** `listCloudVideos(fid)`：读取缓存并重新调用 `scanLibrary()` 匹配本地归档；`toCloudVideo` 填充 `archived`、`damaged`、`sizeBytes`、`quality`、`cover`（本地封面文件是否存在/可读）。
 - **封面队列** `requestCloudCovers(fid, bvids)`：本地已有当前版本封面直接返回；缺失或非当前版本加入全局队列，异步下载后缩放为 320×180、限制存储 ≤150 KB、下载大小 ≤5 MB；参数：4 并发、每次间隔 300 ms、每 20 张暂停 1 s、超时 15 s、失败条目 10 分钟内不重试、风控暂停 5 分钟；完成后通过 `cloud:cover` 推送 `media://cloud/...` URL 或 `null`。
-- **归档** `archiveCloudVideo(fid, bvid, quality, onEvent)`：直接委托 `downloadVideo(bvid, quality, onEvent, fid)`。
+- **归档** `archiveCloudVideo(fid, bvid, quality, onEvent)`：直接委托 `downloadVideo(bvid, quality, onEvent, fid)`；`downloadVideo` 以 `--quality qn --min-quality 64` 调用 milkydl（`qn = 80/64`）。
 
 ### 4.4 `housekeeping.ts`
 
@@ -140,6 +140,7 @@
 - `useAuth`：`getLoginState`、`startLogin`、`cancelLogin` 与 `onAuthEvent` 事件；维护 `LoginPhase`（`idle` / `waiting` / `scanned` / `success` / `error`）、二维码 SVG 与提示。
 - `useDownloadPreferences`：读取 `settings` 并暴露设置更新方法；`effectiveQuality(bvid)` 返回单视频覆盖值或全局默认画质。
 - `useCloudProbe`：调用 `probeVideo` 并保存每个 BV 的探测状态（`loading` / `ready` / `error` 等）。
+- `useQualityPreflight`：归档前可用画质预检，4 并发调用 `probeVideo`、按 BV 缓存成功结果并暴露进度；`resolveArchiveQuality` 将「请求 1080P 但只有 720P 流」的视频判为按 720P 归档，探测失败不阻塞。
 - `useDownload`：设置页单 BV 下载状态（`bridge.downloadVideo` + `onDownloadEvent` 映射为进度、错误、完成状态）。
 - `useCloudFavorites`：云端收藏夹、视频缓存与统一归档队列的全部状态与动作，见 5.3。
 - `useArtPlayer` / `lib/player.ts`：ArtPlayer 实例、弹幕插件、弹幕数据加载与缓存（按 URL 缓存、返回浅拷贝）；`?p=` 与页面选中状态协调。
@@ -153,8 +154,9 @@
 - 队列：`queueRef`（等待队列）、`activeCountRef`、`activeBvidsRef`（占槽位的 BV，与 UI 状态解耦，防止重复入队）、`ARCHIVE_CONCURRENCY = 2`。
 - `enqueueArchive(fid, video, qualityFor)`：首个 `await` 前同步检查重复入队、登记 `activeBvidsRef`、写入 `waiting` 态并 `push`，然后 `pumpQueue()`。
 - `pumpQueue()`：有空槽时取队首，派发瞬间才读取 `qualityFor(bvid)`（队列中任务跟随最新画质设置）；mock 模式走 `simulateDownload`，否则 `archiveRealDownload`；结束时释放槽位并继续泵队列。
-- `archiveRealDownload`：调用 `bridge.cloudArchive(taskId, fid, bvid, quality)`，把主进程转发的事件映射为 `stage`、`page_progress`、`risk`（置为 `paused`）、`error`（记录错误）、`video_done` / `video_skipped`（完成）；结束后按用户暂停/取消/换代（`scanSeq`）与错误分支分别抛出 `PausedError` / `CancelledError` / `SkippedError` 或错误；成功时 `markArchived(fid, bvid)` 并清除下载状态。
-- `markArchived`：把该视频标记为 `archived: true, damaged: false` 并更新收藏夹归档计数（已归档的修复不重复计数）。
+- `archiveRealDownload`：调用 `bridge.cloudArchive(taskId, fid, bvid, quality)`，把主进程转发的事件映射为 `stage`、`page_progress`、`risk`（置为 `paused`）、`error`（记录错误）、`video_done` / `video_skipped`（完成）；结束后按用户暂停/取消/换代（`scanSeq`）与错误分支分别抛出 `PausedError` / `CancelledError` / `SkippedError` 或错误；成功时 `markArchived(fid, bvid, quality)` 并清除下载状态。
+- `markArchived`：把该视频标记为 `archived: true, damaged: false`，写入本次实际档位标签（如 720P）并更新收藏夹归档计数（已归档的修复不重复计数）。
+- 画质降级：主进程调 `milkydl video/fav` 时 `--min-quality` 固定为 64（最低 720P），`--quality` 为请求档位（80/64）；`CloudPage` 在单条/整夹/重新归档损坏前用 `useQualityPreflight` 预检，发现降级到 720P 的视频先弹确认弹窗，取消则不入队，确认后按实际档位入队。
 - `archiveFavorite(fid, qualityFor)`：目标为 `!archived && !invalid` 的视频，全部经 `enqueueArchive`；返回 `{ archived, failures, cancelled }`，其中 `archived` 只计真正 resolve 的任务数。
 - `archiveVideo(fid, bvid, quality)`、`repairVideo(fid, bvid, quality)`：单卡归档/继续与损坏修复都走同一队列；修复可在云端列表没有该视频时构造占位 `CloudVideo` 入队；均在入队前检查重复与失效状态，返回 `ArchiveOutcome`（`done` / `paused` / `cancelled` / `skipped` / `failed`）。
 - `cancelDownload(bvid)`：在队列中则出队、清下载态、释放 `activeBvidsRef` 并拒绝任务；已在下载中则先清 UI 状态，再调用 `bridge.cancelDownload(bvid)` 由主进程杀进程并清理未完成目录。

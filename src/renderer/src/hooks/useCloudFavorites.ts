@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import type { DownloadQuality } from '../../../shared/types'
+import { DOWNLOAD_QUALITY_LABELS, type DownloadQuality } from '../../../shared/types'
 import {
   normalizeCloudScenario,
   type CloudArchiveEvent,
@@ -156,14 +156,21 @@ export function useCloudFavorites() {
   }, [])
 
   const markArchived = useCallback(
-    (fid: number, bvid: string) => {
+    (fid: number, bvid: string, quality?: DownloadQuality) => {
       const current = videosRef.current[fid]
       const wasArchived = current?.items.find((video) => video.bvid === bvid)?.archived === true
       if (current) {
         updateVideos(fid, {
           status: 'ready',
           items: current.items.map((video) =>
-            video.bvid === bvid ? { ...video, archived: true, damaged: false } : video
+            video.bvid === bvid
+              ? {
+                  ...video,
+                  archived: true,
+                  damaged: false,
+                  quality: quality ? DOWNLOAD_QUALITY_LABELS[quality] : video.quality
+                }
+              : video
           ),
           error: null
         })
@@ -345,7 +352,7 @@ export function useCloudFavorites() {
       await client.archiveVideo(fid, video.bvid, quality)
       if (generation !== scanSeq.current) return
       updateDownload(video.bvid, null)
-      markArchived(fid, video.bvid)
+      markArchived(fid, video.bvid, quality)
     },
     [client, markArchived, scenario, updateDownload]
   )
@@ -475,7 +482,7 @@ export function useCloudFavorites() {
         if (paused) throw new PausedError('触发风控，已暂停')
         if (lastError && !done) throw new Error(lastError)
         updateDownload(video.bvid, null)
-        markArchived(fid, video.bvid)
+        markArchived(fid, video.bvid, quality)
       } catch (error) {
         if (userPausedRef.current.has(video.bvid)) {
           const current = downloadsRef.current[video.bvid]

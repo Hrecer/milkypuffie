@@ -32,6 +32,7 @@ export type CloudScenario =
   | 'videoerror'
   | 'archiveerror'
   | 'risk'
+  | '720only'
 
 export type CloudDownloadState = 'waiting' | 'downloading' | 'paused'
 
@@ -136,6 +137,7 @@ export function normalizeCloudScenario(raw: string | null): CloudScenario {
     case 'videoerror':
     case 'archiveerror':
     case 'risk':
+    case '720only':
       return raw
     default:
       return 'ready'

@@ -239,38 +239,43 @@ const mockBridge: LibraryBridge = {
   },
   async probeVideo(bvid) {
     // 浏览器预览没有 B 站请求：给两条常见档位的假探测结果，供画质面板演示。
+    // `?mock=720only` 时只返回 720P，用于演示归档降级确认。
+    const hash = typeof window === 'undefined' ? '' : window.location.hash
+    const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : ''
+    const only720 = new URLSearchParams(query).get('mock') === '720only'
+    const tracks: ProbeResult['tracks'] = [
+      {
+        page: 1,
+        kind: 'video',
+        quality: 80,
+        qualityName: '1080P',
+        codec: 'AVC',
+        bandwidth: 2_500_000,
+        sizeBytes: 322 * 1024 * 1024,
+        estimated: true,
+        width: 1920,
+        height: 1080,
+        frameRate: '30'
+      },
+      {
+        page: 1,
+        kind: 'video',
+        quality: 64,
+        qualityName: '720P',
+        codec: 'AVC',
+        bandwidth: 1_400_000,
+        sizeBytes: 180 * 1024 * 1024,
+        estimated: true,
+        width: 1280,
+        height: 720,
+        frameRate: '30'
+      }
+    ].filter((track) => !only720 || track.quality === 64)
     return {
       bvid,
       pages: 1,
-      tracks: [
-        {
-          page: 1,
-          kind: 'video',
-          quality: 80,
-          qualityName: '1080P',
-          codec: 'AVC',
-          bandwidth: 2_500_000,
-          sizeBytes: 322 * 1024 * 1024,
-          estimated: true,
-          width: 1920,
-          height: 1080,
-          frameRate: '30'
-        },
-        {
-          page: 1,
-          kind: 'video',
-          quality: 64,
-          qualityName: '720P',
-          codec: 'AVC',
-          bandwidth: 1_400_000,
-          sizeBytes: 180 * 1024 * 1024,
-          estimated: true,
-          width: 1280,
-          height: 720,
-          frameRate: '30'
-        }
-      ],
-      totalBytes: 322 * 1024 * 1024,
+      tracks,
+      totalBytes: only720 ? 180 * 1024 * 1024 : 322 * 1024 * 1024,
       exact: false,
       errors: []
     }
