@@ -1,9 +1,9 @@
 name: build-installer
 
 # 一键可复现出包：先构建 Rust sidecar（milkydl），再打包 Electron 安装包。
-# milky-dl 与 milky-puffie 是两个独立仓库；这里把 milky-dl 检出到 milkydl-src/，
+# milkydl 与 milkypuffie 是两个独立仓库；这里把 milkydl 检出到 milkydl-src/，
 # 通过 MILKYDL_DIR 交给 scripts/prepare-sidecar.mjs 使用。
-# 需在仓库 Variables 里配置 MILKYDL_REPO（形如 owner/milky-dl，私有则用带令牌的地址）。
+# 需在仓库 Variables 里配置 MILKYDL_REPO（形如 owner/milkydl，私有则用带令牌的地址）。
 
 on:
   workflow_dispatch:
@@ -18,10 +18,10 @@ jobs:
       NODE_OPTIONS: --use-system-ca
       MILKYDL_DIR: ${{ github.workspace }}\milkydl-src
     steps:
-      - name: Checkout milky-puffie
+      - name: Checkout milkypuffie
         uses: actions/checkout@v4
 
-      - name: Checkout milky-dl
+      - name: Checkout milkydl
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.MILKYDL_REPO }}

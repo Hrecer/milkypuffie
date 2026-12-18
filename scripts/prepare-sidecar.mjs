@@ -29,7 +29,7 @@ const nonEmpty = (p) => {
 
 // milkydl：本地 cargo 构建
 const milkydlOut = join(root, 'resources', 'milkydl', 'milkydl.exe')
-const milkydlDir = process.env.MILKYDL_DIR ? resolve(process.env.MILKYDL_DIR) : resolve(root, '..', 'milky-dl')
+const milkydlDir = process.env.MILKYDL_DIR ? resolve(process.env.MILKYDL_DIR) : resolve(root, '..', 'milkydl')
 const milkydlBuilt = join(milkydlDir, 'target', 'release', 'milkydl.exe')
 function buildMilkydl() {
   if (ifMissing && nonEmpty(milkydlOut)) {

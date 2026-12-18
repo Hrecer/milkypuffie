@@ -1,4 +1,4 @@
-# 奶泡芙芙（milky-puffie）
+# 奶泡芙芙（milkypuffie）
 
 本地 B 站收藏夹归档播放器。基于 Electron 的桌面应用：浏览和播放本地归档库，配合 `milkydl` 扫描云端收藏夹并下载归档。
 
@@ -58,7 +58,7 @@
 ## 目录结构
 
 ```text
-milky-puffie/
+milkypuffie/
 ├─ package.json / package-lock.json   npm 配置与依赖锁定
 ├─ electron.vite.config.ts            Electron 构建配置（main/preload 输出 CJS）
 ├─ vite.config.web.ts                 浏览器预览配置（不参与打包）

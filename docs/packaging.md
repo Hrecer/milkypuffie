@@ -79,7 +79,7 @@ app.setPath('sessionData', join(localAppData(), 'milkypuffie', 'session'))
 ## 5. 构建与打包
 
 - `npm run dist` → `scripts/dist.mjs`：先调用 `scripts/prepare-sidecar.mjs` 构建 sidecar（`cargo build --release` 编译 `milkydl`，并准备 ffmpeg），再 `electron-vite build` + `electron-builder --win nsis`；缺 Rust 工具链或 ffmpeg 直接失败。
-- sidecar 产物（`resources/milkydl/milkydl.exe`、`resources/ffmpeg/ffmpeg.exe`）由此脚本生成、不纳入仓库。milkydl 源码目录默认取同级 `../milky-dl`（`MILKYDL_DIR` 覆盖）；ffmpeg 直接从云端下载单个 exe（默认 npmmirror 的 `ffmpeg-static` `ffmpeg-win32-x64.gz`，`FFMPEG_URL` 可覆盖），解压写入 `resources/ffmpeg/ffmpeg.exe`。
+- sidecar 产物（`resources/milkydl/milkydl.exe`、`resources/ffmpeg/ffmpeg.exe`）由此脚本生成、不纳入仓库。milkydl 源码目录默认取同级 `../milkydl`（`MILKYDL_DIR` 覆盖）；ffmpeg 直接从云端下载单个 exe（默认 npmmirror 的 `ffmpeg-static` `ffmpeg-win32-x64.gz`，`FFMPEG_URL` 可覆盖），解压写入 `resources/ffmpeg/ffmpeg.exe`。
 - 注意：ffmpeg 是「二进制下载」，与 npm registry 镜像无关；受限网络如遇证书错误，用 `NODE_OPTIONS=--use-system-ca` 运行或配置 `HTTPS_PROXY`。
 - ffmpeg 采用 gyan.dev essentials（GPL）构建；随闭源程序分发前请确认 GPL 许可合规。
 - 输出目录默认 `release/`，可用环境变量 `MILKY_DIST_OUT` 指定其他目录。
